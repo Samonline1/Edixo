@@ -4,7 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import YouTube from 'react-youtube';
 import { Plus, ArrowLeft, Play, Pause, Trash2, Repeat, Scissors, Info, X, Image as ImageIcon, Video, FileText, ExternalLink, Volume2, VolumeX, Folder, FolderOpen, FolderPlus, Check, ChevronUp, ChevronDown } from 'lucide-react';
 import type { ClipProject, ClipItem } from '../types';
-import { extractVideoData } from '../utils';
+import { extractVideoData, disableYoutubeCaptions } from '../utils';
 import ScriptingPanel from '../components/ScriptingPanel';
 
 export default function ClipEditorWorkspace() {
@@ -213,7 +213,7 @@ export default function ClipEditorWorkspace() {
       projectId,
       youtubeId: tempVideoId,
       url: inputUrl,
-      startTime: startTime,
+      startTime: startTime >= 5 ? startTime - 5 : startTime,
       endTime: endTime,
       loop: isLooping,
       addedAt: Date.now(),
@@ -343,10 +343,17 @@ export default function ClipEditorWorkspace() {
               <YouTube
                 videoId={currentClip.youtubeId}
                 opts={mainOpts}
-                onReady={(e) => { mainPlayerRef.current = e.target; }}
+                onReady={(e) => {
+                  mainPlayerRef.current = e.target;
+                  disableYoutubeCaptions(e.target);
+                }}
                 onStateChange={(e) => {
-                  if (e.data === 1) setIsPlaying(true);
-                  else setIsPlaying(false);
+                  if (e.data === 1) {
+                    setIsPlaying(true);
+                    disableYoutubeCaptions(e.target);
+                  } else {
+                    setIsPlaying(false);
+                  }
                 }}
                 className="absolute top-0 left-0 w-full h-full pointer-events-none" 
                 iframeClassName="w-full h-full"
@@ -645,116 +652,134 @@ export default function ClipEditorWorkspace() {
 
       {/* CLIPPING MODAL */}
       {isModalOpen && tempVideoId && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center z-50 p-4">
-          <div className="bg-[#1e1e1e] p-6 rounded-2xl w-full max-w-2xl shadow-2xl border border-white/10 flex flex-col max-h-[90vh]">
-            <h2 className="text-xl font-bold mb-4">Create Clip</h2>
-            
-            <div className="aspect-video bg-black rounded-xl overflow-hidden mb-4 relative shrink-0">
-               <YouTube
-                 videoId={tempVideoId}
-                 opts={{ width: '100%', height: '100%', playerVars: { autoplay: 1, start: startTime } }}
-                 onReady={(e) => {
-                    modalPlayerRef.current = e.target;
-                    setModalDuration(e.target.getDuration() || 100);
-                 }}
-                 onStateChange={(e) => {
-                    if (e.data === 1) setIsModalPlaying(true);
-                    else setIsModalPlaying(false);
-                 }}
-                 className="w-full h-full"
-               />
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center z-50 p-3 md:p-6 overflow-y-auto">
+          <div className="bg-[#1e1e1e] p-5 md:p-6 rounded-2xl w-full max-w-5xl shadow-2xl border border-white/10 flex flex-col max-h-[92vh] overflow-hidden">
+            <div className="flex justify-between items-center mb-4 shrink-0">
+              <h2 className="text-xl font-bold">Create Clip</h2>
+              <button onClick={() => setIsModalOpen(false)} className="text-neutral-400 hover:text-white transition p-1">
+                <X size={20} />
+              </button>
             </div>
+            
+            <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-6 overflow-y-auto md:overflow-hidden custom-scrollbar pr-1 md:pr-0">
+              {/* Left: Video Preview */}
+              <div className="w-full md:flex-1 flex flex-col justify-center shrink-0">
+                <div className="aspect-video w-full bg-black rounded-xl overflow-hidden relative shadow-lg">
+                  <YouTube
+                    videoId={tempVideoId}
+                    opts={{ width: '100%', height: '100%', playerVars: { autoplay: 1, start: startTime, cc_load_policy: 0 } }}
+                    onReady={(e) => {
+                      modalPlayerRef.current = e.target;
+                      setModalDuration(e.target.getDuration() || 100);
+                      disableYoutubeCaptions(e.target);
+                    }}
+                    onStateChange={(e) => {
+                      if (e.data === 1) {
+                        setIsModalPlaying(true);
+                        disableYoutubeCaptions(e.target);
+                      } else {
+                        setIsModalPlaying(false);
+                      }
+                    }}
+                    className="w-full h-full"
+                  />
+                </div>
+              </div>
 
-            <div className="space-y-4 overflow-y-auto custom-scrollbar pr-2 pb-2">
-               <div>
-                 <label className="block text-xs text-neutral-400 mb-1 uppercase tracking-wider">Clip Title</label>
-                 <input 
-                   type="text" 
-                   value={clipTitle}
-                   onChange={e => setClipTitle(e.target.value)}
-                   className="w-full bg-[#242424] px-4 py-2 rounded-lg outline-none focus:ring-1 focus:ring-blue-500 text-sm"
-                   placeholder="E.g., Funny moment"
-                 />
-               </div>
-
-               <div className="grid grid-cols-2 gap-4">
+              {/* Right: Clip Settings */}
+              <div className="w-full md:w-80 lg:w-96 flex flex-col min-h-0">
+                <div className="space-y-4 md:overflow-y-auto custom-scrollbar md:pr-2 pb-2 flex-1">
                   <div>
-                    <label className="block text-xs text-neutral-400 mb-1 uppercase tracking-wider">Start Time</label>
+                    <label className="block text-xs text-neutral-400 mb-1 uppercase tracking-wider">Clip Title</label>
                     <input 
                       type="text" 
-                      value={startTimeStr}
-                      onChange={e => setStartTimeStr(e.target.value)}
-                      onBlur={() => {
-                         let val = parseTimeInput(startTimeStr);
-                         if (val > endTime - 1) val = endTime - 1;
-                         if (val < 0) val = 0;
-                         setStartTime(val);
-                         setStartTimeStr(formatTimeInput(val));
-                         modalPlayerRef.current?.seekTo(val, true);
-                      }}
-                      className="w-full bg-[#242424] px-4 py-2 rounded-lg outline-none focus:ring-1 focus:ring-blue-500 font-mono text-sm"
+                      value={clipTitle}
+                      onChange={e => setClipTitle(e.target.value)}
+                      className="w-full bg-[#242424] px-4 py-2 rounded-lg outline-none focus:ring-1 focus:ring-blue-500 text-sm"
+                      placeholder="E.g., Funny moment"
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs text-neutral-400 mb-1 uppercase tracking-wider">End Time</label>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs text-neutral-400 mb-1 uppercase tracking-wider">Start Time</label>
+                      <input 
+                        type="text" 
+                        value={startTimeStr}
+                        onChange={e => setStartTimeStr(e.target.value)}
+                        onBlur={() => {
+                           let val = parseTimeInput(startTimeStr);
+                           if (val > endTime - 1) val = endTime - 1;
+                           if (val < 0) val = 0;
+                           setStartTime(val);
+                           setStartTimeStr(formatTimeInput(val));
+                           modalPlayerRef.current?.seekTo(val, true);
+                        }}
+                        className="w-full bg-[#242424] px-4 py-2 rounded-lg outline-none focus:ring-1 focus:ring-blue-500 font-mono text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-neutral-400 mb-1 uppercase tracking-wider">End Time</label>
+                      <input 
+                        type="text"
+                        value={endTimeStr}
+                        onChange={e => setEndTimeStr(e.target.value)}
+                        onBlur={() => {
+                           let val = parseTimeInput(endTimeStr);
+                           if (val < startTime + 1) val = startTime + 1;
+                           if (val > modalDuration) val = modalDuration;
+                           setEndTime(val);
+                           setEndTimeStr(formatTimeInput(val));
+                        }}
+                        className="w-full bg-[#242424] px-4 py-2 rounded-lg outline-none focus:ring-1 focus:ring-blue-500 font-mono text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Dual Range Slider approximation using two standard inputs for MVP */}
+                  <div className="pt-2">
+                    <p className="text-xs text-neutral-400 mb-2">Adjust Timeline</p>
+                    <div className="flex flex-col gap-2">
+                      <input 
+                        type="range" 
+                        min="0" max={modalDuration} 
+                        value={startTime} 
+                        onChange={e => {
+                           const v = Number(e.target.value);
+                           if (v < endTime) {
+                              setStartTime(v);
+                              modalPlayerRef.current?.seekTo(v, true);
+                           }
+                        }}
+                        className="w-full accent-blue-500"
+                      />
+                      <input 
+                        type="range" 
+                        min="0" max={modalDuration} 
+                        value={endTime} 
+                        onChange={e => {
+                           const v = Number(e.target.value);
+                           if (v > startTime) setEndTime(v);
+                        }}
+                        className="w-full accent-blue-500"
+                      />
+                    </div>
+                  </div>
+
+                  <label className="flex items-center gap-3 p-3 bg-[#242424] rounded-xl cursor-pointer">
                     <input 
-                      type="text"
-                      value={endTimeStr}
-                      onChange={e => setEndTimeStr(e.target.value)}
-                      onBlur={() => {
-                         let val = parseTimeInput(endTimeStr);
-                         if (val < startTime + 1) val = startTime + 1;
-                         if (val > modalDuration) val = modalDuration;
-                         setEndTime(val);
-                         setEndTimeStr(formatTimeInput(val));
-                      }}
-                      className="w-full bg-[#242424] px-4 py-2 rounded-lg outline-none focus:ring-1 focus:ring-blue-500 font-mono text-sm"
+                      type="checkbox" 
+                      checked={isLooping} 
+                      onChange={e => setIsLooping(e.target.checked)}
+                      className="accent-blue-500 w-4 h-4"
                     />
-                  </div>
-               </div>
-
-               {/* Dual Range Slider approximation using two standard inputs for MVP */}
-               <div className="pt-2">
-                 <p className="text-xs text-neutral-400 mb-2">Adjust Timeline</p>
-                 <div className="flex gap-2">
-                   <input 
-                     type="range" 
-                     min="0" max={modalDuration} 
-                     value={startTime} 
-                     onChange={e => {
-                        const v = Number(e.target.value);
-                        if (v < endTime) {
-                           setStartTime(v);
-                           modalPlayerRef.current?.seekTo(v, true);
-                        }
-                     }}
-                     className="w-full accent-blue-500"
-                   />
-                   <input 
-                     type="range" 
-                     min="0" max={modalDuration} 
-                     value={endTime} 
-                     onChange={e => {
-                        const v = Number(e.target.value);
-                        if (v > startTime) setEndTime(v);
-                     }}
-                     className="w-full accent-blue-500"
-                   />
-                 </div>
-               </div>
-
-               <label className="flex items-center gap-3 p-3 bg-[#242424] rounded-xl cursor-pointer">
-                 <input 
-                   type="checkbox" 
-                   checked={isLooping} 
-                   onChange={e => setIsLooping(e.target.checked)}
-                   className="accent-blue-500 w-4 h-4"
-                 />
-                 <span className="text-sm font-medium">Loop this clip continuously</span>
-               </label>
+                    <span className="text-sm font-medium">Loop this clip continuously</span>
+                  </label>
+                </div>
+              </div>
             </div>
 
-            <div className="mt-6 flex justify-end gap-3 pt-4 border-t border-white/5 shrink-0">
+            <div className="mt-4 flex justify-end gap-3 pt-4 border-t border-white/5 shrink-0">
                <button onClick={() => setIsModalOpen(false)} className="px-4 py-2 rounded-lg hover:bg-white/5 text-sm transition">Cancel</button>
                <button onClick={handleSaveClip} className="px-6 py-2 bg-blue-600 rounded-lg hover:bg-blue-500 font-medium text-sm transition shadow-lg shadow-blue-500/20">Add Clip</button>
             </div>

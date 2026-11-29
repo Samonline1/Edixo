@@ -119,7 +119,7 @@ export default function AssetManager() {
       tagId: finalTagId,
       addedAt: Date.now(),
       youtubeId,
-      startTime: newAssetType === 'video' ? newAssetStartTime : undefined,
+      startTime: newAssetType === 'video' ? (newAssetStartTime >= 5 ? newAssetStartTime - 5 : newAssetStartTime) : undefined,
       endTime: newAssetType === 'video' ? newAssetEndTime : undefined,
     };
 
@@ -343,180 +343,188 @@ export default function AssetManager() {
 
       {/* ADD ASSET MODAL */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center z-50 p-4 animate-in fade-in">
-          <form onSubmit={handleAddAsset} className="bg-[#1e1e1e] p-6 md:p-8 rounded-2xl w-full max-w-lg shadow-2xl border border-white/10 flex flex-col max-h-[90vh]">
-            <div className="flex justify-between items-center mb-6">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center z-50 p-3 md:p-6 overflow-y-auto animate-in fade-in">
+          <form onSubmit={handleAddAsset} className={`bg-[#1e1e1e] p-5 md:p-6 rounded-2xl w-full ${newAssetType === 'video' && tempVideoId ? 'max-w-5xl' : 'max-w-lg'} shadow-2xl border border-white/10 flex flex-col max-h-[92vh] overflow-hidden`}>
+            <div className="flex justify-between items-center mb-4 shrink-0">
               <h2 className="text-xl font-bold">Add New Asset</h2>
-              <button type="button" onClick={() => setIsAddModalOpen(false)} className="text-neutral-500 hover:text-white transition">
+              <button type="button" onClick={() => setIsAddModalOpen(false)} className="text-neutral-500 hover:text-white transition p-1">
                 <X size={20} />
               </button>
             </div>
 
-            <div className="overflow-y-auto custom-scrollbar pr-2 space-y-5">
-              {/* Type Selection */}
-              <div>
-                <label className="block text-xs text-neutral-400 mb-2 uppercase tracking-wider">Asset Type</label>
-                <div className="flex gap-2 p-1 bg-[#242424] rounded-lg border border-white/5">
-                  {(['video', 'image', 'article'] as AssetType[]).map(t => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setNewAssetType(t)}
-                      className={`flex-1 flex justify-center items-center gap-2 py-2 rounded-md text-sm font-medium transition capitalize ${newAssetType === t ? 'bg-neutral-700 text-white shadow' : 'text-neutral-400 hover:text-white'}`}
-                    >
-                      {t === 'video' && <Video size={16} />}
-                      {t === 'image' && <ImageIcon size={16} />}
-                      {t === 'article' && <FileText size={16} />}
-                      {t}
-                    </button>
-                  ))}
+            <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-6 overflow-y-auto md:overflow-hidden custom-scrollbar pr-1 md:pr-0">
+              {/* Left: Video Preview (Desktop when video URL is valid) */}
+              {newAssetType === 'video' && tempVideoId && (
+                <div className="w-full md:flex-1 flex flex-col justify-center shrink-0">
+                  <div className="w-full aspect-video bg-black rounded-xl overflow-hidden relative shadow-lg">
+                    <YouTube
+                      videoId={tempVideoId}
+                      opts={{
+                        width: '100%',
+                        height: '100%',
+                        playerVars: { autoplay: 1, start: newAssetStartTime, controls: 0, cc_load_policy: 0 }
+                      }}
+                      onReady={(e) => {
+                        modalPlayerRef.current = e.target;
+                        setModalDuration(e.target.getDuration());
+                      }}
+                      className="absolute top-0 left-0 w-full h-full pointer-events-none"
+                      iframeClassName="w-full h-full"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
-              {/* URL */}
-              <div>
-                <label className="block text-xs text-neutral-400 mb-1 uppercase tracking-wider">Source URL</label>
-                <input 
-                  type="url"
-                  required
-                  value={newAssetUrl}
-                  onChange={e => setNewAssetUrl(e.target.value)}
-                  className="w-full bg-[#242424] px-4 py-2.5 rounded-lg outline-none focus:ring-1 focus:ring-green-500 text-sm"
-                  placeholder={newAssetType === 'video' ? "https://youtube.com/watch?v=..." : "https://..."}
-                />
-              </div>
-
-              {/* Title */}
-              <div>
-                <label className="block text-xs text-neutral-400 mb-1 uppercase tracking-wider">Asset Title</label>
-                <input 
-                  type="text"
-                  required
-                  value={newAssetTitle}
-                  onChange={e => setNewAssetTitle(e.target.value)}
-                  className="w-full bg-[#242424] px-4 py-2.5 rounded-lg outline-none focus:ring-1 focus:ring-green-500 text-sm"
-                  placeholder="Give it a descriptive name"
-                />
-              </div>
-
-              {/* Video Timestamps */}
-              {newAssetType === 'video' && (
-                <>
-                  {tempVideoId && (
-                     <div className="w-full aspect-video bg-black rounded-lg overflow-hidden relative">
-                       <YouTube
-                         videoId={tempVideoId}
-                         opts={{
-                           width: '100%',
-                           height: '100%',
-                           playerVars: { autoplay: 1, start: newAssetStartTime, controls: 0 }
-                         }}
-                         onReady={(e) => {
-                           modalPlayerRef.current = e.target;
-                           setModalDuration(e.target.getDuration());
-                         }}
-                         className="absolute top-0 left-0 w-full h-full pointer-events-none"
-                         iframeClassName="w-full h-full"
-                       />
-                     </div>
-                  )}
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs text-neutral-400 mb-1 uppercase tracking-wider">Start Time</label>
-                      <input 
-                        type="text"
-                        value={newAssetStartTimeStr}
-                        onChange={e => {
-                          setNewAssetStartTimeStr(e.target.value);
-                          const parsed = parseTimeInput(e.target.value);
-                          setNewAssetStartTime(parsed);
-                          modalPlayerRef.current?.seekTo(parsed, true);
-                        }}
-                        onBlur={() => setNewAssetStartTimeStr(formatTimeInput(newAssetStartTime))}
-                        className="w-full bg-[#242424] px-4 py-2.5 rounded-lg outline-none focus:ring-1 focus:ring-green-500 text-sm font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-neutral-400 mb-1 uppercase tracking-wider">End Time</label>
-                      <input 
-                        type="text"
-                        value={newAssetEndTimeStr}
-                        onChange={e => {
-                          setNewAssetEndTimeStr(e.target.value);
-                          setNewAssetEndTime(parseTimeInput(e.target.value));
-                        }}
-                        onBlur={() => setNewAssetEndTimeStr(formatTimeInput(newAssetEndTime))}
-                        className="w-full bg-[#242424] px-4 py-2.5 rounded-lg outline-none focus:ring-1 focus:ring-green-500 text-sm font-mono"
-                      />
+              {/* Right: Settings */}
+              <div className={`${newAssetType === 'video' && tempVideoId ? 'w-full md:w-80 lg:w-96' : 'w-full'} flex flex-col min-h-0`}>
+                <div className="md:overflow-y-auto custom-scrollbar md:pr-2 space-y-4 pb-2 flex-1">
+                  {/* Type Selection */}
+                  <div>
+                    <label className="block text-xs text-neutral-400 mb-2 uppercase tracking-wider">Asset Type</label>
+                    <div className="flex gap-2 p-1 bg-[#242424] rounded-lg border border-white/5">
+                      {(['video', 'image', 'article'] as AssetType[]).map(t => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setNewAssetType(t)}
+                          className={`flex-1 flex justify-center items-center gap-2 py-2 rounded-md text-sm font-medium transition capitalize ${newAssetType === t ? 'bg-neutral-700 text-white shadow' : 'text-neutral-400 hover:text-white'}`}
+                        >
+                          {t === 'video' && <Video size={16} />}
+                          {t === 'image' && <ImageIcon size={16} />}
+                          {t === 'article' && <FileText size={16} />}
+                          {t}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
-                  {tempVideoId && (
-                    <div className="pt-2">
-                      <p className="text-xs text-neutral-400 mb-2">Adjust Timeline</p>
-                      <div className="flex gap-2">
-                        <input 
-                          type="range" 
-                          min="0" max={modalDuration || 100} 
-                          value={newAssetStartTime} 
-                          onChange={e => {
-                             const v = Number(e.target.value);
-                             if (v < newAssetEndTime) {
-                                setNewAssetStartTime(v);
-                                modalPlayerRef.current?.seekTo(v, true);
-                             }
-                          }}
-                          className="w-full accent-green-500"
-                        />
-                        <input 
-                          type="range" 
-                          min="0" max={modalDuration || 100} 
-                          value={newAssetEndTime} 
-                          onChange={e => {
-                             const v = Number(e.target.value);
-                             if (v > newAssetStartTime) setNewAssetEndTime(v);
-                          }}
-                          className="w-full accent-green-500"
-                        />
+                  {/* URL */}
+                  <div>
+                    <label className="block text-xs text-neutral-400 mb-1 uppercase tracking-wider">Source URL</label>
+                    <input 
+                      type="url"
+                      required
+                      value={newAssetUrl}
+                      onChange={e => setNewAssetUrl(e.target.value)}
+                      className="w-full bg-[#242424] px-4 py-2.5 rounded-lg outline-none focus:ring-1 focus:ring-green-500 text-sm"
+                      placeholder={newAssetType === 'video' ? "https://youtube.com/watch?v=..." : "https://..."}
+                    />
+                  </div>
+
+                  {/* Title */}
+                  <div>
+                    <label className="block text-xs text-neutral-400 mb-1 uppercase tracking-wider">Asset Title</label>
+                    <input 
+                      type="text"
+                      required
+                      value={newAssetTitle}
+                      onChange={e => setNewAssetTitle(e.target.value)}
+                      className="w-full bg-[#242424] px-4 py-2.5 rounded-lg outline-none focus:ring-1 focus:ring-green-500 text-sm"
+                      placeholder="Give it a descriptive name"
+                    />
+                  </div>
+
+                  {/* Video Timestamps */}
+                  {newAssetType === 'video' && (
+                    <>
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-xs text-neutral-400 mb-1 uppercase tracking-wider">Start Time</label>
+                          <input 
+                            type="text"
+                            value={newAssetStartTimeStr}
+                            onChange={e => {
+                              setNewAssetStartTimeStr(e.target.value);
+                              const parsed = parseTimeInput(e.target.value);
+                              setNewAssetStartTime(parsed);
+                              modalPlayerRef.current?.seekTo(parsed, true);
+                            }}
+                            onBlur={() => setNewAssetStartTimeStr(formatTimeInput(newAssetStartTime))}
+                            className="w-full bg-[#242424] px-4 py-2.5 rounded-lg outline-none focus:ring-1 focus:ring-green-500 text-sm font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs text-neutral-400 mb-1 uppercase tracking-wider">End Time</label>
+                          <input 
+                            type="text"
+                            value={newAssetEndTimeStr}
+                            onChange={e => {
+                              setNewAssetEndTimeStr(e.target.value);
+                              setNewAssetEndTime(parseTimeInput(e.target.value));
+                            }}
+                            onBlur={() => setNewAssetEndTimeStr(formatTimeInput(newAssetEndTime))}
+                            className="w-full bg-[#242424] px-4 py-2.5 rounded-lg outline-none focus:ring-1 focus:ring-green-500 text-sm font-mono"
+                          />
+                        </div>
                       </div>
+
+                      {tempVideoId && (
+                        <div className="pt-2">
+                          <p className="text-xs text-neutral-400 mb-2">Adjust Timeline</p>
+                          <div className="flex flex-col gap-2">
+                            <input 
+                              type="range" 
+                              min="0" max={modalDuration || 100} 
+                              value={newAssetStartTime} 
+                              onChange={e => {
+                                 const v = Number(e.target.value);
+                                 if (v < newAssetEndTime) {
+                                    setNewAssetStartTime(v);
+                                    modalPlayerRef.current?.seekTo(v, true);
+                                 }
+                              }}
+                              className="w-full accent-green-500"
+                            />
+                            <input 
+                              type="range" 
+                              min="0" max={modalDuration || 100} 
+                              value={newAssetEndTime} 
+                              onChange={e => {
+                                 const v = Number(e.target.value);
+                                 if (v > newAssetStartTime) setNewAssetEndTime(v);
+                              }}
+                              className="w-full accent-green-500"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {/* Folder/Tag Selection */}
+                  <div>
+                    <label className="block text-xs text-neutral-400 mb-1 uppercase tracking-wider">Folder (Tag)</label>
+                    <select 
+                      value={newAssetTagId}
+                      onChange={e => setNewAssetTagId(e.target.value)}
+                      required
+                      className="w-full bg-[#242424] px-4 py-2.5 rounded-lg outline-none focus:ring-1 focus:ring-green-500 text-sm appearance-none border-r-8 border-transparent"
+                    >
+                      <option value="" disabled>Select a folder...</option>
+                      {tags.map(t => (
+                        <option key={t.id} value={t.id}>{t.name}</option>
+                      ))}
+                      <option value="new">+ Create New Folder...</option>
+                    </select>
+                  </div>
+
+                  {newAssetTagId === 'new' && (
+                    <div>
+                      <input 
+                        type="text"
+                        required
+                        value={newAssetNewTagName}
+                        onChange={e => setNewAssetNewTagName(e.target.value)}
+                        className="w-full bg-[#242424] border border-green-500/30 px-4 py-2.5 rounded-lg outline-none focus:ring-1 focus:ring-green-500 text-sm"
+                        placeholder="New folder name"
+                      />
                     </div>
                   )}
-                </>
-              )}
-
-              {/* Folder/Tag Selection */}
-              <div>
-                <label className="block text-xs text-neutral-400 mb-1 uppercase tracking-wider">Folder (Tag)</label>
-                <select 
-                  value={newAssetTagId}
-                  onChange={e => setNewAssetTagId(e.target.value)}
-                  required
-                  className="w-full bg-[#242424] px-4 py-2.5 rounded-lg outline-none focus:ring-1 focus:ring-green-500 text-sm appearance-none border-r-8 border-transparent"
-                >
-                  <option value="" disabled>Select a folder...</option>
-                  {tags.map(t => (
-                    <option key={t.id} value={t.id}>{t.name}</option>
-                  ))}
-                  <option value="new">+ Create New Folder...</option>
-                </select>
-              </div>
-
-              {newAssetTagId === 'new' && (
-                <div>
-                  <input 
-                    type="text"
-                    required
-                    value={newAssetNewTagName}
-                    onChange={e => setNewAssetNewTagName(e.target.value)}
-                    className="w-full bg-[#242424] border border-green-500/30 px-4 py-2.5 rounded-lg outline-none focus:ring-1 focus:ring-green-500 text-sm"
-                    placeholder="New folder name"
-                  />
                 </div>
-              )}
+              </div>
             </div>
 
-            <div className="mt-6 flex justify-end gap-3 pt-4 border-t border-white/5 shrink-0">
+            <div className="mt-4 flex justify-end gap-3 pt-4 border-t border-white/5 shrink-0">
                <button type="button" onClick={() => setIsAddModalOpen(false)} className="px-4 py-2 rounded-lg hover:bg-white/5 text-sm transition">Cancel</button>
                <button type="submit" className="px-6 py-2 bg-green-600 rounded-lg hover:bg-green-500 font-medium text-sm transition shadow-lg shadow-green-500/20">Save Asset</button>
             </div>

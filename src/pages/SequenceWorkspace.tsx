@@ -1,12 +1,223 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import YouTube from 'react-youtube';
 import { ArrowLeft, Play, Pause, FileText, Upload, ExternalLink, Plus, Trash2, Volume2, VolumeX, X, PanelRightClose, PanelRightOpen } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import type { ClipProject, ClipItem } from '../types';
+import { disableYoutubeCaptions } from '../utils';
 import ScriptingPanel from '../components/ScriptingPanel';
 
 import { set, get } from 'idb-keyval';
+
+const SequenceMediaSlot = React.memo(({
+  clip,
+  isActive,
+  isPrewarming,
+  isCountingDown,
+  isPlaying,
+  isMuted,
+  onBuffering
+}: {
+  clip: ClipItem;
+  isActive: boolean;
+  isPrewarming: boolean;
+  isCountingDown: boolean;
+  isPlaying: boolean;
+  isMuted: boolean;
+  onBuffering: (b: boolean) => void;
+}) => {
+  const ytRef = useRef<any>(null);
+  const isPreloadedRef = useRef(false);
+  const isActiveRef = useRef(isActive);
+  isActiveRef.current = isActive;
+  const isPrewarmingRef = useRef(isPrewarming);
+  isPrewarmingRef.current = isPrewarming;
+  const wasPrewarmingRef = useRef(false);
+  const wasCountingDownResumeRef = useRef(false);
+  const [isPlayerPlaying, setIsPlayerPlaying] = useState(false);
+
+  // Report buffering when becoming active if not yet ready, and clear on deactivate/unmount
+  useEffect(() => {
+    if (!isActive) {
+      setIsPlayerPlaying(false);
+      wasCountingDownResumeRef.current = false;
+      onBuffering(false);
+    }
+    return () => {
+      if (isActiveRef.current) onBuffering(false);
+    };
+  }, [isActive, onBuffering]);
+
+  // Sync play/pause/mute whenever active state, prewarm state, countdown, playback, or mute changes
+  useEffect(() => {
+    try {
+      const player = ytRef.current;
+      if (!player || typeof player.playVideo !== 'function') return;
+
+      if (isActive) {
+        if (isCountingDown) {
+          // Resuming from pause: seek back 5s and play muted behind the 5s countdown overlay
+          player.mute();
+          if (!wasCountingDownResumeRef.current) {
+            wasCountingDownResumeRef.current = true;
+            const cur = typeof player.getCurrentTime === 'function' ? player.getCurrentTime() : (clip.startTime || 0);
+            player.seekTo(Math.max(0, cur - 5), true);
+          }
+          player.playVideo();
+        } else {
+          wasCountingDownResumeRef.current = false;
+          if (isMuted) player.mute();
+          else player.unMute();
+
+          if (isPlaying) {
+            player.playVideo();
+          } else {
+            player.pauseVideo();
+          }
+        }
+        wasPrewarmingRef.current = false;
+      } else if (isPrewarming) {
+        wasCountingDownResumeRef.current = false;
+        player.mute();
+        if (!wasPrewarmingRef.current) {
+          wasPrewarmingRef.current = true;
+          player.seekTo(clip.startTime || 0, true);
+        }
+        player.playVideo();
+      } else {
+        wasPrewarmingRef.current = false;
+        wasCountingDownResumeRef.current = false;
+        if (isPreloadedRef.current) {
+          player.mute();
+          player.pauseVideo();
+          player.seekTo(clip.startTime || 0, true);
+        }
+      }
+    } catch (err) {
+      console.warn('YouTube sync error prevented crash:', err);
+    }
+  }, [isActive, isPrewarming, isCountingDown, isPlaying, isMuted, clip.startTime]);
+
+  if (clip.type === 'video') {
+    const hideYoutubeOverlay = (isPlaying || isCountingDown) && !isPlayerPlaying;
+    return (
+      <div className="w-full h-full relative overflow-hidden bg-black">
+        <div className={`w-full h-full pointer-events-none transition-opacity duration-150 ${hideYoutubeOverlay ? 'opacity-0' : 'opacity-100'}`}>
+          <YouTube
+            videoId={clip.youtubeId}
+            opts={{
+              width: '100%',
+              height: '100%',
+              playerVars: {
+                autoplay: 0,
+                controls: 0,
+                disablekb: 1,
+                modestbranding: 1,
+                rel: 0,
+                cc_load_policy: 0,
+                iv_load_policy: 3,
+                fs: 0,
+                playsinline: 1,
+                start: clip.startTime || 0,
+                ...(clip.endTime ? { end: clip.endTime } : {})
+              }
+            }}
+            onReady={(e) => {
+              ytRef.current = e.target;
+              disableYoutubeCaptions(e.target);
+              try {
+                e.target.mute();
+                e.target.seekTo(clip.startTime || 0, true);
+                if (isActiveRef.current && isPlaying) {
+                  if (!isMuted) e.target.unMute();
+                  e.target.playVideo();
+                } else if (isPrewarmingRef.current) {
+                  wasPrewarmingRef.current = true;
+                  e.target.playVideo();
+                } else {
+                  // Pre-buffer the first frame silently in the background
+                  e.target.playVideo();
+                }
+              } catch (err) {
+                console.warn('YouTube onReady error:', err);
+              }
+            }}
+            onStateChange={(e) => {
+              if (e.data === 1) {
+                disableYoutubeCaptions(e.target);
+              }
+              // If inactive and not prewarming, pause & rewind after initial pre-buffer
+              if (!isActiveRef.current && !isPrewarmingRef.current) {
+                if (e.data === 1 && !isPreloadedRef.current) {
+                  isPreloadedRef.current = true;
+                  try {
+                    e.target.pauseVideo();
+                    e.target.seekTo(clip.startTime || 0, true);
+                  } catch {}
+                }
+                return;
+              }
+
+              // If prewarming in background, keep playing silently and mark preloaded
+              if (isPrewarmingRef.current && !isActiveRef.current) {
+                if (e.data === 1) {
+                  isPreloadedRef.current = true;
+                  setIsPlayerPlaying(true);
+                }
+                return;
+              }
+
+              // Active clip state: 1 = PLAYING, 3 = BUFFERING, 2 = PAUSED, 0 = ENDED
+              if (e.data === 1) {
+                isPreloadedRef.current = true;
+                setIsPlayerPlaying(true);
+                onBuffering(false);
+              } else if (e.data === 3) {
+                setIsPlayerPlaying(false);
+                onBuffering(true);
+              } else if (e.data === 2 || e.data === 5 || e.data === 0) {
+                setIsPlayerPlaying(false);
+                onBuffering(false);
+              }
+            }}
+            onError={() => {
+              if (isActiveRef.current) onBuffering(false);
+            }}
+            className="w-full h-full"
+            iframeClassName="w-full h-full pointer-events-none"
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (clip.type === 'image') {
+    return (
+      <img
+        src={clip.url}
+        onLoad={() => { if (isActiveRef.current) onBuffering(false); }}
+        className="w-full h-full object-cover"
+        alt={clip.title || 'Asset'}
+      />
+    );
+  }
+
+  if (clip.type === 'article') {
+    return (
+      <div className="w-full h-full bg-white relative">
+        <iframe src={clip.url} className="w-full h-full border-none" sandbox="allow-same-origin allow-scripts" />
+        <div className="absolute bottom-4 right-4 bg-black/80 text-white p-3 rounded-lg flex items-center gap-3">
+          <span className="text-sm">Refusing to connect?</span>
+          <a href={clip.url} target="_blank" rel="noreferrer" className="bg-purple-600 px-3 py-1.5 rounded font-bold text-xs uppercase flex items-center gap-2">
+            <ExternalLink size={14} /> Open
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+});
 
 export default function SequenceWorkspace() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -24,7 +235,17 @@ export default function SequenceWorkspace() {
   
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const animationRef = useRef<number | null>(null);
-  const youtubePlayerRef = useRef<any>(null);
+  const virtualStartPerfRef = useRef<number>(0);
+  const virtualStartOffsetRef = useRef<number>(0);
+  const currentTimeRef = useRef<number>(0);
+  currentTimeRef.current = currentTime;
+  const [isBuffering, setIsBuffering] = useState(false);
+  const isBufferingRef = useRef(false);
+  isBufferingRef.current = isBuffering;
+
+  const handleBuffering = useCallback((b: boolean) => {
+    setIsBuffering(b);
+  }, []);
 
   interface SeqPoint {
     id: string;
@@ -89,28 +310,23 @@ export default function SequenceWorkspace() {
   const [countdown, setCountdown] = useState<number | null>(null);
 
   const togglePlay = () => {
-    if (!audioRef.current || !audioFileUrl) return alert("Please upload an audio track first!");
-    
     if (isPlaying) {
-      audioRef.current.pause();
-      if (youtubePlayerRef.current?.pauseVideo) {
-         youtubePlayerRef.current.pauseVideo();
+      if (audioRef.current) {
+        audioRef.current.pause();
       }
       setIsPlaying(false);
     } else {
       // Start Countdown instead of direct play
       if (countdown !== null) return;
-      setCountdown(3);
+      if (!audioFileUrl && currentTimeRef.current >= effectiveDuration) {
+        setCurrentTime(0);
+      }
+      setCountdown(5);
     }
   };
 
   const toggleVideoMute = () => {
-    const nextMuted = !isVideoMuted;
-    setIsVideoMuted(nextMuted);
-    if (youtubePlayerRef.current) {
-      if (nextMuted) youtubePlayerRef.current.mute();
-      else youtubePlayerRef.current.unMute();
-    }
+    setIsVideoMuted(prev => !prev);
   };
 
   useEffect(() => {
@@ -121,15 +337,32 @@ export default function SequenceWorkspace() {
     } else {
       // Countdown finished
       setCountdown(null);
-      if (audioRef.current) {
-         audioRef.current.play();
-         if (youtubePlayerRef.current?.playVideo) {
-            youtubePlayerRef.current.playVideo();
-         }
-         setIsPlaying(true);
+      if (audioFileUrl && audioRef.current) {
+        audioRef.current.play();
+      } else {
+        virtualStartPerfRef.current = performance.now();
+        virtualStartOffsetRef.current = currentTimeRef.current;
       }
+      setIsPlaying(true);
     }
-  }, [countdown]);
+  }, [countdown, audioFileUrl]);
+
+  // Buffering lock: freeze audio & virtual timeline clock while active clip is buffering
+  useEffect(() => {
+    if (!isPlaying) return;
+    if (isBuffering) {
+      if (audioFileUrl && audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+      }
+      virtualStartOffsetRef.current = currentTimeRef.current;
+    } else {
+      if (audioFileUrl && audioRef.current && audioRef.current.paused) {
+        audioRef.current.play().catch(() => {});
+      }
+      virtualStartPerfRef.current = performance.now();
+      virtualStartOffsetRef.current = currentTimeRef.current;
+    }
+  }, [isBuffering, isPlaying, audioFileUrl]);
 
   const parseTime = (str: string) => {
     const parts = str.split(':').map(Number);
@@ -176,10 +409,10 @@ export default function SequenceWorkspace() {
   const [addCheckpointClipIndex, setAddCheckpointClipIndex] = useState(0);
 
   const handleTimelineDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (duration === 0) return;
+    if (effectiveDuration === 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
-    const clickTime = (x / rect.width) * duration;
+    const clickTime = (x / rect.width) * effectiveDuration;
     
     setAddCheckpointData({ time: clickTime });
     setAddCheckpointClipIndex(0);
@@ -200,22 +433,47 @@ export default function SequenceWorkspace() {
     return points.sort((a, b) => a.time - b.time);
   }, [sequencePoints, projectClips]);
 
-  const updateLoop = () => {
-    if (audioRef.current) {
-      const t = audioRef.current.currentTime;
-      setCurrentTime(t);
-      
-      // Determine active clip based on checkpoints
-      let newActiveIndex = null;
-      for (let i = checkpoints.length - 1; i >= 0; i--) {
-        if (t >= checkpoints[i].time) {
-          newActiveIndex = checkpoints[i].clipIndex;
-          break;
-        }
-      }
-      
-      setActiveClipIndex(newActiveIndex);
+  const effectiveDuration = useMemo(() => {
+    if (audioFileUrl) return duration;
+    let maxEnd = 60;
+    for (const pt of checkpoints) {
+      const clip = projectClips[pt.clipIndex];
+      const clipLen = clip && clip.endTime > clip.startTime ? (clip.endTime - clip.startTime) : (clip?.zoomDuration || 15);
+      maxEnd = Math.max(maxEnd, pt.time + clipLen);
     }
+    return maxEnd;
+  }, [audioFileUrl, duration, checkpoints, projectClips]);
+
+  const updateLoop = () => {
+    if (isBufferingRef.current) {
+      animationRef.current = requestAnimationFrame(updateLoop);
+      return;
+    }
+
+    let t = currentTimeRef.current;
+    if (audioFileUrl && audioRef.current) {
+      t = audioRef.current.currentTime;
+    } else {
+      t = virtualStartOffsetRef.current + (performance.now() - virtualStartPerfRef.current) / 1000;
+      if (t >= effectiveDuration) {
+        setCurrentTime(effectiveDuration);
+        setIsPlaying(false);
+        return;
+      }
+    }
+
+    setCurrentTime(t);
+
+    // Determine active clip based on checkpoints
+    let newActiveIndex = null;
+    for (let i = checkpoints.length - 1; i >= 0; i--) {
+      if (t >= checkpoints[i].time) {
+        newActiveIndex = checkpoints[i].clipIndex;
+        break;
+      }
+    }
+
+    setActiveClipIndex(newActiveIndex);
     animationRef.current = requestAnimationFrame(updateLoop);
   };
 
@@ -228,9 +486,24 @@ export default function SequenceWorkspace() {
     return () => {
       if (animationRef.current) cancelAnimationFrame(animationRef.current);
     };
-  }, [isPlaying, checkpoints]);
+  }, [isPlaying, checkpoints, audioFileUrl, effectiveDuration]);
 
   const activeClip = activeClipIndex !== null ? projectClips[activeClipIndex] : null;
+
+  const prewarmClipIndex = useMemo(() => {
+    // Pre-play the very first upcoming clip during the 3-second countdown
+    if (countdown !== null) {
+      const targetPt = [...checkpoints].reverse().find(pt => currentTime >= pt.time) || checkpoints[0];
+      return targetPt ? targetPt.clipIndex : null;
+    }
+    if (!isPlaying) return null;
+    // Play the next clip muted in the background during the last 5 seconds before its checkpoint
+    const nextPt = checkpoints.find(pt => pt.time > currentTime && pt.time - currentTime <= 5);
+    if (nextPt && nextPt.clipIndex !== activeClipIndex) {
+      return nextPt.clipIndex;
+    }
+    return null;
+  }, [countdown, isPlaying, checkpoints, currentTime, activeClipIndex]);
 
   if (!project) return <div className="p-10 text-white bg-[#121212] min-h-screen">Loading...</div>;
 
@@ -276,60 +549,51 @@ export default function SequenceWorkspace() {
       <div className="flex flex-1 min-h-0">
         
         {/* BIG CANVAS (Left) */}
-        <div className="flex-1 bg-black relative flex flex-col items-center justify-center p-4">
-          {!activeClip ? (
-            <div className="text-neutral-600 flex flex-col items-center">
+        <div className="flex-1 bg-black relative flex flex-col items-center justify-center overflow-hidden">
+          {projectClips.map((clip, idx) => {
+            const isActive = idx === activeClipIndex;
+            const isPrewarming = !isActive && idx === prewarmClipIndex;
+            return (
+              <div
+                key={clip.id}
+                className={`absolute inset-0 w-full h-full transition-opacity duration-75 ${
+                  isActive ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
+                }`}
+              >
+                <SequenceMediaSlot
+                  clip={clip}
+                  isActive={isActive}
+                  isPrewarming={isPrewarming}
+                  isCountingDown={countdown !== null}
+                  isPlaying={isActive ? isPlaying : isPrewarming}
+                  isMuted={isVideoMuted}
+                  onBuffering={handleBuffering}
+                />
+              </div>
+            );
+          })}
+
+          {!activeClip && (
+            <div className="text-neutral-600 flex flex-col items-center relative z-20">
                <Play size={64} className="mb-4 opacity-50" />
                <p className="text-xl">Waiting for sequence trigger...</p>
             </div>
-          ) : (
-            <div key={activeClip.id} className="w-full h-full relative rounded-xl overflow-hidden shadow-2xl">
-              {activeClip.type === 'video' ? (
-                <>
-                  <YouTube
-                    videoId={activeClip.youtubeId}
-                    opts={{
-                      width: '100%',
-                      height: '100%',
-                      playerVars: {
-                        autoplay: 1,
-                        controls: 0,
-                        disablekb: 1,
-                        modestbranding: 1,
-                        start: activeClip.startTime || 0,
-                        ...(activeClip.endTime ? { end: activeClip.endTime } : {})
-                      }
-                    }}
-                    onReady={(e) => {
-                      youtubePlayerRef.current = e.target;
-                      if (!isPlaying) e.target.pauseVideo();
-                      if (isVideoMuted) e.target.mute();
-                      else e.target.unMute();
-                    }}
-                    className="w-full h-full"
-                    iframeClassName="w-full h-full pointer-events-none"
-                  />
-                  <button 
-                    onClick={toggleVideoMute}
-                    className="absolute bottom-4 left-4 z-40 bg-black/60 hover:bg-black/80 text-white p-2.5 rounded-full backdrop-blur transition shadow-lg"
-                    title={isVideoMuted ? "Unmute Video" : "Mute Video"}
-                  >
-                    {isVideoMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-                  </button>
-                </>
-              ) : activeClip.type === 'image' ? (
-                <img src={activeClip.url} className="w-full h-full object-contain" alt="Asset" />
-              ) : activeClip.type === 'article' ? (
-                <div className="w-full h-full bg-white relative">
-                   <iframe src={activeClip.url} className="w-full h-full border-none" sandbox="allow-same-origin allow-scripts" />
-                   <div className="absolute bottom-4 right-4 bg-black/80 text-white p-3 rounded-lg flex items-center gap-3">
-                      <span className="text-sm">Refusing to connect?</span>
-                      <a href={activeClip.url} target="_blank" rel="noreferrer" className="bg-purple-600 px-3 py-1.5 rounded font-bold text-xs uppercase flex items-center gap-2">
-                         <ExternalLink size={14} /> Open
-                      </a>
-                   </div>
-                </div>
-              ) : null}
+          )}
+
+          {activeClip?.type === 'video' && (
+            <button 
+              onClick={toggleVideoMute}
+              className="absolute bottom-4 left-4 z-40 bg-black/60 hover:bg-black/80 text-white p-2.5 rounded-full backdrop-blur transition shadow-lg"
+              title={isVideoMuted ? "Unmute Video" : "Mute Video"}
+            >
+              {isVideoMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+            </button>
+          )}
+
+          {isPlaying && isBuffering && (
+            <div className="absolute top-4 right-4 z-40 bg-black/75 border border-purple-500/40 text-purple-300 px-3 py-1.5 rounded-full text-xs font-mono flex items-center gap-2 backdrop-blur-md">
+              <span className="w-2 h-2 rounded-full bg-purple-400 animate-ping" />
+              Buffering... Timer paused
             </div>
           )}
 
@@ -449,8 +713,7 @@ export default function SequenceWorkspace() {
          
          <button 
            onClick={togglePlay}
-           disabled={!audioFileUrl}
-           className="w-12 h-12 rounded-full bg-purple-600 hover:bg-purple-500 flex items-center justify-center disabled:opacity-50 transition shrink-0"
+           className="w-12 h-12 rounded-full bg-purple-600 hover:bg-purple-500 flex items-center justify-center transition shrink-0"
          >
            {isPlaying ? <Pause size={20} fill="white" /> : <Play size={20} fill="white" className="ml-1" />}
          </button>
@@ -460,8 +723,8 @@ export default function SequenceWorkspace() {
            {/* Markers Row */}
            <div className="relative w-full h-6">
              {checkpoints.map((pt, i) => {
-               if (duration === 0) return null;
-               const left = (pt.time / duration) * 100;
+               if (effectiveDuration === 0) return null;
+               const left = (pt.time / effectiveDuration) * 100;
                return (
                  <div 
                    key={i} 
@@ -489,20 +752,25 @@ export default function SequenceWorkspace() {
            >
              {/* Progress Background */}
              <div className="absolute top-1/2 -translate-y-1/2 left-0 right-0 h-1.5 sm:h-2 bg-[#2a2a2a] rounded-full overflow-hidden pointer-events-none">
-                <div className="absolute top-0 left-0 h-full bg-purple-500" style={{ width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }} />
+                <div className="absolute top-0 left-0 h-full bg-purple-500" style={{ width: `${effectiveDuration > 0 ? (currentTime / effectiveDuration) * 100 : 0}%` }} />
              </div>
              
              {/* Range Input for Dragging/Seeking */}
              <input 
                type="range"
                min={0}
-               max={duration || 100}
+               max={effectiveDuration || 100}
                step="0.1"
                value={currentTime}
                onChange={e => {
                  const t = Number(e.target.value);
                  setCurrentTime(t);
-                 if (audioRef.current) audioRef.current.currentTime = t;
+                 if (audioFileUrl && audioRef.current) {
+                   audioRef.current.currentTime = t;
+                 } else {
+                   virtualStartOffsetRef.current = t;
+                   virtualStartPerfRef.current = performance.now();
+                 }
                }}
                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20"
              />
@@ -510,7 +778,7 @@ export default function SequenceWorkspace() {
 
            <div className="flex justify-between text-[10px] sm:text-xs text-neutral-400 font-mono mt-0.5">
               <span>{formatSecs(currentTime)}</span>
-              <span>{formatSecs(duration)}</span>
+              <span>{formatSecs(effectiveDuration)}</span>
            </div>
          </div>
 
