@@ -1,5 +1,8 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { migrateExistingAssetsStartTime } from './utils';
 import Home from './pages/Home';
+
+migrateExistingAssetsStartTime();
 import VideoManager from './pages/VideoManager';
 import ClipEditorProjects from './pages/ClipEditorProjects';
 import ClipEditorWorkspace from './pages/ClipEditorWorkspace';

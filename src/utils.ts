@@ -35,3 +35,46 @@ export function extractVideoData(url: string): { id: string | null, startTime?: 
 
   return { id, startTime };
 }
+
+/**
+ * Forces YouTube closed captions off on an iframe player instance, even when
+ * the viewer's browser or video defaults have captions enabled.
+ */
+export function disableYoutubeCaptions(player: any) {
+  if (!player) return;
+  try {
+    player.unloadModule?.('captions');
+    player.unloadModule?.('cc');
+    player.setOption?.('captions', 'track', {});
+  } catch {
+    // Ignore cross-origin / uninitialized module errors
+  }
+}
+
+/**
+ * One-time migration that shifts existing video assets' startTime 5 seconds earlier
+ * (clamped at 0) so pre-buffering doesn't clip the start of the video.
+ */
+export function migrateExistingAssetsStartTime() {
+  const MIGRATION_KEY = 'yt_assets_starttime_offset_v1';
+  if (localStorage.getItem(MIGRATION_KEY)) return;
+
+  try {
+    const raw = localStorage.getItem('yt_assets');
+    if (raw) {
+      const assets = JSON.parse(raw);
+      if (Array.isArray(assets)) {
+        const updated = assets.map((asset: any) => {
+          if ((!asset.type || asset.type === 'video') && typeof asset.startTime === 'number' && asset.startTime >= 5) {
+            return { ...asset, startTime: asset.startTime - 5 };
+          }
+          return asset;
+        });
+        localStorage.setItem('yt_assets', JSON.stringify(updated));
+      }
+    }
+    localStorage.setItem(MIGRATION_KEY, '1');
+  } catch {
+    // Ignore malformed storage
+  }
+}
