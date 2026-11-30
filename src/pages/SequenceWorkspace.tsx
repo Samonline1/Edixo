@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import YouTube from 'react-youtube';
-import { ArrowLeft, Play, Pause, FileText, Upload, ExternalLink, Plus, Trash2, Volume2, VolumeX, X, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { ArrowLeft, Play, Pause, FileText, Upload, ExternalLink, Plus, Trash2, Volume2, VolumeX, X, PanelRightClose, PanelRightOpen, Pencil } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import type { ClipProject, ClipItem } from '../types';
 import { disableYoutubeCaptions } from '../utils';
@@ -308,6 +308,7 @@ export default function SequenceWorkspace() {
   };
 
   const [countdown, setCountdown] = useState<number | null>(null);
+  const [isEditMode, setIsEditMode] = useState(false);
 
   const togglePlay = () => {
     if (isPlaying) {
@@ -316,11 +317,24 @@ export default function SequenceWorkspace() {
       }
       setIsPlaying(false);
     } else {
-      // Start Countdown instead of direct play
-      if (countdown !== null) return;
       if (!audioFileUrl && currentTimeRef.current >= effectiveDuration) {
         setCurrentTime(0);
+        currentTimeRef.current = 0;
       }
+      if (isEditMode) {
+        // Edit mode: play/resume immediately without 5s countdown
+        setCountdown(null);
+        if (audioFileUrl && audioRef.current) {
+          audioRef.current.play();
+        } else {
+          virtualStartPerfRef.current = performance.now();
+          virtualStartOffsetRef.current = currentTimeRef.current;
+        }
+        setIsPlaying(true);
+        return;
+      }
+      // Normal mode: start 5s countdown
+      if (countdown !== null) return;
       setCountdown(5);
     }
   };
@@ -644,17 +658,31 @@ export default function SequenceWorkspace() {
 
                {/* Sequence Timeline Area */}
                <div className="h-1/2 flex flex-col">
-                  <div className="p-3 border-b border-white/5 bg-[#202020] flex items-center justify-between">
+                  <div className="p-3 border-b border-white/5 bg-[#202020] flex items-center justify-between gap-2">
                      <div>
                         <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-400">Timeline</h3>
                         <p className="text-[10px] text-neutral-500 mt-0.5 font-mono">Map timestamps to clips</p>
                      </div>
-                     <button 
-                       onClick={() => setSequencePoints([...sequencePoints, { id: uuidv4(), timeStr: "0:00", clipIndex: 0 }])}
-                       className="p-1.5 bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 rounded transition"
-                     >
-                       <Plus size={16} />
-                     </button>
+                     <div className="flex items-center gap-1.5">
+                       <button
+                         onClick={() => setIsEditMode(prev => !prev)}
+                         className={`px-2 py-1 rounded text-[11px] font-semibold flex items-center gap-1 transition border ${
+                           isEditMode
+                             ? 'bg-purple-600 text-white border-purple-500 shadow-sm shadow-purple-500/30'
+                             : 'bg-[#2a2a2a] text-neutral-400 border-white/5 hover:text-white'
+                         }`}
+                         title="Edit Mode: Play/Pause immediately without 5s countdown"
+                       >
+                         <Pencil size={12} />
+                         Edit
+                       </button>
+                       <button 
+                         onClick={() => setSequencePoints([...sequencePoints, { id: uuidv4(), timeStr: "0:00", clipIndex: 0 }])}
+                         className="p-1.5 bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 rounded transition"
+                       >
+                         <Plus size={16} />
+                       </button>
+                     </div>
                   </div>
                   <div className="flex-1 overflow-y-auto p-3 space-y-3 custom-scrollbar">
                      {sequencePoints.map((pt, i) => (
