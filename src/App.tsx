@@ -11,6 +11,7 @@ import SequenceDashboard from './pages/SequenceDashboard';
 import SequenceWorkspace from './pages/SequenceWorkspace';
 import ShortsDashboard from './pages/ShortsDashboard';
 import ShortsWorkspace from './pages/ShortsWorkspace';
+import AudienceIntelligencePage from './pages/AudienceIntelligencePage';
 
 function App() {
   return (
@@ -25,6 +26,7 @@ function App() {
         <Route path="/sequence-studio/:projectId" element={<SequenceWorkspace />} />
         <Route path="/shorts-maker" element={<ShortsDashboard />} />
         <Route path="/shorts-maker/editor/:templateId" element={<ShortsWorkspace />} />
+        <Route path="/audience-intelligence" element={<AudienceIntelligencePage />} />
       </Routes>
     </BrowserRouter>
   );
