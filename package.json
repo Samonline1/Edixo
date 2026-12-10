@@ -10,12 +10,15 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
+    "axios": "^1.22.0",
     "idb-keyval": "^6.3.0",
     "lucide-react": "^1.47.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router-dom": "^7.18.4",
     "react-youtube": "^10.1.0",
+    "recharts": "^3.11.3",
     "uuid": "^14.0.2"
   },
   "devDependencies": {

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { PlaySquare, Edit3, FolderOpen } from 'lucide-react';
+import { PlaySquare, Edit3, FolderOpen, Sparkles } from 'lucide-react';
 
 export default function Home() {
   return (
@@ -73,6 +73,19 @@ export default function Home() {
               <h2 className="text-xl font-bold mb-2 text-white">Shorts Maker</h2>
               <p className="text-sm text-neutral-400 flex-grow">
                 Create engaging vertical split-screen videos mapped to audio.
+              </p>
+            </div>
+          </Link>
+
+          {/* App 6: Audience Intelligence */}
+          <Link to="/audience-intelligence" className="block group">
+            <div className="bg-[#1e1e1e] border border-white/10 rounded-2xl p-6 transition-all duration-300 hover:bg-[#2a2a2a] hover:border-red-500/50 hover:shadow-[0_0_20px_rgba(255,0,0,0.12)] h-full flex flex-col">
+              <div className="w-12 h-12 rounded-xl bg-red-600/15 text-red-500 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
+                <Sparkles size={24} />
+              </div>
+              <h2 className="text-xl font-bold mb-2 text-white">Audience Intelligence</h2>
+              <p className="text-sm text-neutral-400 flex-grow">
+                Research YouTube comments with Monid &amp; Groq AI to uncover topics, questions, and follow-up video ideas.
               </p>
             </div>
           </Link>
